@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>VR Dream Villa Experience</title>
+    <meta name="description"
+        content="Immersive VR Dream Villa built with A-Frame - explore a luxury villa with furnished rooms, swimming pool, and beautiful garden">
+    <script src="./script/aframe.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-extras@7.2.0/dist/aframe-extras.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden
+        }
+
+        .instructions {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #fff;
+            font-family: 'Segoe UI', sans-serif;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 12px 24px;
+            border-radius: 25px;
+            z-index: 999;
+            font-size: 14px;
+            pointer-events: none;
+            animation: fadeOut 8s forwards
+        }
+
+        @keyframes fadeOut {
+
+            0%,
+            70% {
+                opacity: 1
+            }
+
+            100% {
+                opacity: 0
+            }
+        }
+    </style>
+    <script>
+        /* ── Animated Water Component ── */
+        AFRAME.registerComponent('animated-water', {
+            schema: { speed: { default: 1 }, amplitude: { default: 0.08 }, color: { default: '#4fc3f7' } },
+            init: function () {
+                this.t = 0;
+                var el = this.el;
+                var d = this.data;
+                el.setAttribute('geometry', { primitive: 'plane', width: 8, height: 12, segmentsWidth: 30, segmentsHeight: 30 });
+                el.setAttribute('material', {
+                    color: d.color, opacity: 0.75, transparent: true,
+                    metalness: 0.3, roughness: 0.2, side: 'double'
+                });
+                el.setAttribute('rotation', '-90 0 0');
+            },
+            tick: function (time, delta) {
+                this.t += delta * 0.001 * this.data.speed;
+                var mesh = this.el.getObject3D('mesh');
+                if (!mesh || !mesh.geometry) return;
+                var pos = mesh.geometry.attributes.position;
+                for (var i = 0; i < pos.count; i++) {
+                    var x = pos.getX(i), y = pos.getY(i);
+                    pos.setZ(i, Math.sin(x * 2 + this.t * 2) * this.data.amplitude +
+                        Math.cos(y * 1.5 + this.t * 1.5) * this.data.amplitude * 0.7);
+                }
+                pos.needsUpdate = true;
+            }
+        });
+
+        /* ── Day-Night Cycle ── */
+        AFRAME.registerComponent('day-night', {
+            init: function () { this.t = 0; },
+            tick: function (t, dt) {
+                this.t += dt * 0.00002;
+                var r = Math.floor(135 + 40 * Math.sin(this.t));
+                var g = Math.floor(190 + 40 * Math.sin(this.t));
+                var b = Math.floor(225 + 30 * Math.cos(this.t));
+                this.el.setAttribute('material', 'color', 'rgb(' + r + ',' + g + ',' + b + ')');
+            }
+        });
+
+        /* ── GLTF Color Component ── */
+        AFRAME.registerComponent('gltf-color', {
+            schema: { color: { default: '#fff' } },
+            init: function () {
+                this.el.addEventListener('model-loaded', () => {
+                    const mesh = this.el.getObject3D('mesh');
+                    if (!mesh) return;
+                    mesh.traverse(node => {
+                        if (node.isMesh) {
+                            node.material.color.set(this.data.color);
+                        }
+                    });
+                });
+            }
+        });
+
+        /* ── Door Toggle ── */
+        AFRAME.registerComponent('door-toggle', {
+            schema: { angle: { default: 90 } },
+            init: function () {
+                var rot = this.el.getAttribute('rotation') || { x: 0, y: 0, z: 0 };
+                this.isOpen = rot.y !== 0;
+
+                this.el.addEventListener('click', function () {
+                    this.isOpen = !this.isOpen;
+                    this.el.setAttribute('rotation', { x: 0, y: this.isOpen ? this.data.angle : 0, z: 0 });
+                }.bind(this));
+                this.el.classList.add('clickable');
+            }
+        });
+
+        /* ── GLTF Specular Glossiness Support for A-Frame 1.4.0 ── */
+        (function () {
+            if (typeof THREE === 'undefined' || !THREE.GLTFLoader) return;
+
+            // The previous parse-level patch failed for binary GLB files.
+            // This version patches the constructor to auto-register the extension handler.
+            const OriginalLoader = THREE.GLTFLoader;
+            THREE.GLTFLoader = function () {
+                const loader = new OriginalLoader(...arguments);
+                if (loader.register) {
+                    loader.register(() => ({ name: 'KHR_materials_pbrSpecularGlossiness' }));
+                }
+                return loader;
+            };
+            THREE.GLTFLoader.prototype = OriginalLoader.prototype;
+            // Copy static constants/methods
+            Object.assign(THREE.GLTFLoader, OriginalLoader);
+        })();
+    </script>
+</head>
+
+<body>
+    <div class="instructions">🎮 WASD to move · Mouse to look · Click doors to open · VR button for headset</div>
+
+    <a-scene fog="type:linear;color:#d4e6f1;far:120;near:60" cursor="rayOrigin:mouse" raycaster="objects:.clickable">
+        <!-- Camera Rig -->
+        <a-entity id="rig" movement-controls="speed:0.15" position="0 0 32">
+            <a-entity camera look-controls="pointerLockEnabled:false" position="0 1.6 0">
+                <a-cursor color="#fff" fuse="false" raycaster="objects:.clickable"></a-cursor>
+            </a-entity>
+        </a-entity>
+
+        <!-- Sky & Lighting -->
+        <a-sky color="#87CEEB" day-night></a-sky>
+        <a-entity light="type:ambient;color:#ffe0b2;intensity:0.5"></a-entity>
+        <a-entity light="type:directional;color:#fff5e1;intensity:0.8" position="15 25 10"
+            light="castShadow:true;shadowMapWidth:2048;shadowMapHeight:2048"></a-entity>
+        <a-entity light="type:hemisphere;color:#87CEEB;groundColor:#8d6e63;intensity:0.3"></a-entity>
+
+        <!-- Ground -->
+        <a-plane position="0 0 0" rotation="-90 0 0" width="50" height="60"
+            material="src: Texture/gravel stones.jpg; repeat: 16.6 20; roughness: 0.9" shadow="receive:true"></a-plane>
+
+        <!-- Consolidated Walkway (Continuous from Door to Fence) -->
+        <a-plane position="0 0.01 19" rotation="-90 0 0" width="4.5" height="22"
+            material="src: Texture/walk-way.jpg; repeat: 2 10; roughness: 0.8"></a-plane>
+
+
+        <!-- ═══════════════════════════════════════ -->
+        <!-- VILLA EXTERIOR                          -->
+        <!-- ═══════════════════════════════════════ -->
+        <a-entity id="villa" position="0 0 0">
+            <!-- Foundation -->
+            <a-box position="0 0.15 0" width="22" height="0.3" depth="16"
+                material="color:#d7ccc8;roughness:0.7"></a-box>
+
+            <!-- ── Front Wall (Z+) ── -->
+            <!-- Front Wall (Z+) segmented for doorway -->
+            <!-- Front Wall (Z+) segmented for windows and doorway -->
+            <!-- Left of Door -->
+            <a-box position="-9.125 1.8 7.85" width="3.75" height="3.3" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="-2.775 1.8 7.85" width="3.95" height="3.3" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="-6 0.55 7.85" width="2.5" height="1.1" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.5; roughness: 0.6"></a-box>
+            <a-box position="-6 3.1 7.85" width="2.5" height="0.4" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.2; roughness: 0.6"></a-box>
+            <!-- Right of Door -->
+            <a-box position="2.775 1.8 7.85" width="3.95" height="3.3" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="9.125 1.8 7.85" width="3.75" height="3.3" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="6 0.55 7.85" width="2.5" height="1.1" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.5; roughness: 0.6"></a-box>
+            <a-box position="6 3.1 7.85" width="2.5" height="0.4" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.2; roughness: 0.6"></a-box>
+
+            <!-- Front Windows -->
+            <a-box position="-6 2 7.85" width="2.5" height="1.8" depth="0.05"
+                material="src: Texture/window.jpg; metalness: 0.6; repeat: 1 1"></a-box>
+            <a-box position="6 2 7.85" width="2.5" height="1.8" depth="0.05"
+                material="src: Texture/window.jpg; metalness: 0.6; repeat: 1 1"></a-box>
+            <!-- Front Door with Handles and Pivot -->
+            <a-entity id="front-door-pivot" position="-0.8 1.5 8" rotation="0 45 0" door-toggle="angle: 90">
+                <a-box position="0.8 0 0" width="1.6" height="3.0" depth="0.15"
+                    material="src: Texture/wood.jpg; repeat: 1 2; roughness: 0.6"></a-box>
+                <!-- 3D Door Handles -->
+                <a-entity gltf-model="3D model/door_handle.glb" position="1.45 0 0.085" rotation="0 0 180"
+                    scale="0.003 0.003 0.003" shadow="cast:true; receive:true"></a-entity>
+                <a-entity gltf-model="3D model/door_handle.glb" position="1.45 0 -0.085" rotation="0 180 0"
+                    scale="0.003 0.003 0.003" shadow="cast:true; receive:true"></a-entity>
+            </a-entity>
+
+            <!-- Office Desk (Right side inside entrance) -->
+            <a-entity id="office-desk" position="5.5 0.3 3.0" rotation="0 180 0" scale="0.015 0.015 0.015"
+                gltf-model="3D model/office desk.glb" shadow="cast:true; receive:true"></a-entity>
+
+            <!-- Wall Art: G2 Image on Wall behind Office Desk -->
+            <a-entity position="6.0 2.1 0.11" rotation="0 0 0">
+                <!-- Frame -->
+                <a-box position="0 0 -0.02" width="1.6" height="1.1" depth="0.05"
+                    material="color:#3e2723; roughness:0.6"></a-box>
+                <!-- Image -->
+                <a-image src="Texture/G2.png" width="1.5" height="1.0" position="0 0 0.01"></a-image>
+            </a-entity>
+
+            <!-- Office Ceiling Light -->
+            <a-entity light="type:point;color:#ffe0b2;intensity:0.8;distance:10" position="5.5 3.2 3.0"></a-entity>
+            <a-entity position="5.5 3.3 3.0" scale="0.08 0.08 0.08" gltf-model="3D model/ceiling_light_1.glb"
+                shadow="cast:true; receive:true"></a-entity>
+
+            <!-- ── Entrance Facade Upgrades ── -->
+            <!-- Portico Roof -->
+            <a-box position="0 3.1 9.5" width="4.5" height="0.15" depth="3.5"
+                material="src: Texture/Roof.jpg; repeat: 2 1.5; roughness: 0.6"></a-box>
+            <!-- Portico Side Support Pillars -->
+            <a-box position="-2 1.5 11" width="0.25" height="3" depth="0.25"
+                material="src: Texture/front pillar.png; roughness: 0.5"></a-box>
+            <a-box position="2 1.5 11" width="0.25" height="3" depth="0.25"
+                material="src: Texture/front pillar.png; roughness: 0.5"></a-box>
+
+            <!-- Entrance Decoration (Potted Plants) -->
+            <a-entity id="plant-left" position="-3 0 11" scale="2 2 2" gltf-model="3D model/House Plant.glb"
+                shadow="cast:true; receive:true"></a-entity>
+            <a-entity id="plant-right" position="5 0 11" scale="2 2 2" gltf-model="3D model/House Plant.glb"
+                shadow="cast:true; receive:true"></a-entity>
+
+            <!-- ── Back Wall (Z-) ── -->
+            <!-- Back Wall (Z-) segmented for windows -->
+            <a-box position="-8.25 1.8 -7.85" width="5.5" height="3.3" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 2 1.5; roughness: 0.6"></a-box>
+            <a-box position="0 1.8 -7.85" width="5" height="3.3" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 2 1.5; roughness: 0.6"></a-box>
+            <a-box position="8.25 1.8 -7.85" width="5.5" height="3.3" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 2 1.5; roughness: 0.6"></a-box>
+            <a-box position="-4 0.55 -7.85" width="3" height="1.1" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.2 0.5; roughness: 0.6"></a-box>
+            <a-box position="-4 3.1 -7.85" width="3" height="0.4" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.2 0.2; roughness: 0.6"></a-box>
+            <a-box position="4 0.55 -7.85" width="3" height="1.1" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.2 0.5; roughness: 0.6"></a-box>
+            <a-box position="4 3.1 -7.85" width="3" height="0.4" depth="0.3"
+                material="src: Texture/wall tile.jpg; repeat: 1.2 0.2; roughness: 0.6"></a-box>
+
+            <a-box position="-4 2 -7.85" width="3" height="1.8" depth="0.05"
+                material="src: Texture/window.jpg; metalness: 0.6; repeat: 1 1"></a-box>
+            <a-box position="4 2 -7.85" width="3" height="1.8" depth="0.05"
+                material="src: Texture/window.jpg; metalness: 0.6; repeat: 1 1"></a-box>
+
+            <!-- ── Left Wall (X-) ── -->
+            <!-- Left Wall (X-) segmented for window -->
+            <a-box position="-10.85 1.8 -6.125" width="0.3" height="3.3" depth="3.75"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="-10.85 1.8 3.125" width="0.3" height="3.3" depth="9.75"
+                material="src: Texture/wall tile.jpg; repeat: 3.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="-10.85 0.55 -3" width="0.3" height="1.1" depth="2.5"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.5; roughness: 0.6"></a-box>
+            <a-box position="-10.85 3.1 -3" width="0.3" height="0.4" depth="2.5"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.2; roughness: 0.6"></a-box>
+
+            <a-box position="-10.85 2 -3" width="0.05" height="1.8" depth="2.5"
+                material="src: Texture/window.jpg; metalness: 0.6; repeat: 1 1"></a-box>
+
+            <!-- ── Right Wall (X+) ── -->
+            <!-- Right Wall (X+) segmented for window -->
+            <a-box position="10.85 1.8 -3.125" width="0.3" height="3.3" depth="9.75"
+                material="src: Texture/wall tile.jpg; repeat: 3.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="10.85 1.8 6.125" width="0.3" height="3.3" depth="3.75"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <a-box position="10.85 0.55 3" width="0.3" height="1.1" depth="2.5"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.5; roughness: 0.6"></a-box>
+            <a-box position="10.85 3.1 3" width="0.3" height="0.4" depth="2.5"
+                material="src: Texture/wall tile.jpg; repeat: 1 0.2; roughness: 0.6"></a-box>
+
+            <a-box position="10.85 2 3" width="0.05" height="1.8" depth="2.5"
+                material="src: Texture/window.jpg; metalness: 0.6; repeat: 1 1"></a-box>
+
+            <!-- ── Interior Walls ── -->
+            <!-- Structural Pillar between Kitchen and Living Room at Z=0 -->
+            <a-cylinder position="-3.8 1.8 0" radius="0.2" height="3.3"
+                material="color:#f5f0e1;roughness:0.5"></a-cylinder>
+            <!-- Kitchen Enclosure Wall (Horizontal at Z=0) -->
+            <a-box position="-9.44 1.8 0" width="2.83" height="3.3" depth="0.2"
+                material="src: Texture/wall tile.jpg; repeat: 1 1.5; roughness: 0.6"></a-box>
+            <a-box position="-5.21 1.8 0" width="2.83" height="3.3" depth="0.2"
+                material="src: Texture/wall tile.jpg; repeat: 1 1.5; roughness: 0.6"></a-box>
+            <a-box position="-7.325 3.15 0" width="1.4" height="0.6" depth="0.2"
+                material="src: Texture/wall tile.jpg; repeat: 0.5 0.3; roughness: 0.6"></a-box>
+            <!-- Wall Segments with Full-Height Doorway at Z=-3 -->
+            <a-box position="-3.8 1.8 -1.15" width="0.2" height="3.3" depth="2.3"
+                material="src: Texture/wall tile.jpg; repeat: 0.8 1.5; roughness: 0.6"></a-box>
+            <a-box position="-3.8 1.8 -5.775" width="0.2" height="3.3" depth="4.15"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <!-- Full-Height Kitchen Door (Open Left Inside) hinged from foyer-side edge -->
+            <!-- Permanent Wall Segment replacing the Kitchen Door -->
+            <a-box position="-3.8 1.8 -3.0" width="0.2" height="3.3" depth="1.4"
+                material="src: Texture/wall tile.jpg; repeat: 0.8 1.5; roughness: 0.6"></a-box>
+
+            <!-- ── Foyer Dining Area (Front Left) ── -->
+            <a-entity id="foyer-dining" position="-6.5 0.3 4">
+                <a-entity id="dining-table-model" position="0 0.05 0" scale="0.035 0.035 0.035"
+                    gltf-model="3D model/dining_table.glb" shadow="cast:true; receive:true"></a-entity>
+            </a-entity>
+            <!-- 3D Ceiling Light -->
+            <a-entity position="-6.5 3.3 4" scale="0.08 0.08 0.08" gltf-model="3D model/ceiling_light_1.glb"
+                shadow="cast:true; receive:true"></a-entity>
+
+            <!-- Structural Pillar between Living Room and Bedroom at Z=0 -->
+            <a-cylinder position="3.8 1.8 0" radius="0.2" height="3.3"
+                material="color:#f5f0e1;roughness:0.5"></a-cylinder>
+            <!-- Bedroom Enclosure Wall (Solid Horizontal at Z=0) -->
+            <a-box position="7.325 1.8 0" width="7.05" height="3.3" depth="0.2"
+                material="src: Texture/wall tile.jpg; repeat: 2.5 1.5; roughness: 0.6"></a-box>
+            <!-- Wall Segments with Full-Height Doorway at Z=-3 -->
+            <a-box position="3.8 1.8 -1.15" width="0.2" height="3.3" depth="2.3"
+                material="src: Texture/wall tile.jpg; repeat: 0.8 1.5; roughness: 0.6"></a-box>
+            <a-box position="3.8 1.8 -5.775" width="0.2" height="3.3" depth="4.15"
+                material="src: Texture/wall tile.jpg; repeat: 1.5 1.5; roughness: 0.6"></a-box>
+            <!-- Full-Height Bedroom Door (Open) with pivot hinge -->
+            <a-entity id="bedroom-door-pivot" position="3.8 1.65 -3.7" door-toggle rotation="0 45 0">
+                <a-box position="0 0 0.7" width="0.12" height="3.3" depth="1.4"
+                    material="src: Texture/wood.jpg; repeat: 1 2; roughness: 0.6"></a-box>
+                <!-- 3D Door Handles -->
+                <a-entity gltf-model="3D model/door_handle.glb" position="-0.07 0 1.25" rotation="0 270 0"
+                    scale="0.003 0.003 0.003" shadow="cast:true; receive:true"></a-entity>
+                <a-entity gltf-model="3D model/door_handle.glb" position="0.07 0 1.25" rotation="0 90 0"
+                    scale="0.003 0.003 0.003" shadow="cast:true; receive:true"></a-entity>
+            </a-entity>
+
+
+
+            <!-- ── Roof ── -->
+            <a-box position="0 3.6 0" width="23" height="0.3" depth="17"
+                material="src: Texture/Roof.jpg; repeat: 6 4; roughness: 0.8"></a-box>
+            <!-- Roof overhang accent -->
+            <a-box position="0 3.45 8.3" width="23" height="0.1" depth="0.6" material="color:#6d4c41"></a-box>
+            <a-box position="0 3.45 -8.3" width="23" height="0.1" depth="0.6" material="color:#6d4c41"></a-box>
+
+
+            <!-- ═══════════════════════════════════ -->
+            <!-- LIVING ROOM (front-right area)      -->
+            <!-- z: 2 to 7.7, x: 0.1 to 10.7        -->
+            <!-- ═══════════════════════════════════ -->
+            <a-entity id="living-room">
+                <!-- 3D Living Room Sofa (Refined) -->
+                <a-entity id="living-room-sofa" position="-0.6 0.1 -4" rotation="0 270 0" scale="0.04 0.04 0.04"
+                    gltf-model="3D model/sofa.glb" gltf-color="color: #D2B48C"
+                    shadow="cast:true; receive:true"></a-entity>
+                <a-entity id="living-room-sofa-2" position="2.25 0.1 -5.0" rotation="0 0 0" scale="0.04 0.04 0.04"
+                    gltf-model="3D model/sofa.glb" gltf-color="color: #D2B48C"
+                    shadow="cast:true; receive:true"></a-entity>
+
+                <!-- 3D Table as Coffee Table -->
+                <a-entity id="living-room-table-model" position="0 0.35 -5.5" scale="0.4 0.4 0.4" rotation="0 90 0"
+                    gltf-model="3D model/Table.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Sleek Modern TV Stand -->
+                <a-box position="0 0.4 -7.3" width="4.5" height="0.1" depth="0.8"
+                    material="color:#212121; roughness:0.2"></a-box>
+                <a-box position="0 0.15 -7.3" width="0.1" height="0.4" depth="0.1" material="color:#212121"></a-box>
+                <a-box position="0 0.05 -7.3" width="1.0" height="0.1" depth="0.5" material="color:#212121"></a-box>
+
+                <!-- TV sitting on the stand -->
+                <a-entity position="0 0.45 -7.3" rotation="0 0 0" scale="2.2 2.2 2.2" gltf-model="3D model/tv.glb"
+                    shadow="cast:true; receive:true"></a-entity>
+
+
+                <!-- 3D Bookshelf -->
+                <a-entity id="living-room-bookshelf" position="-3.0 0.3 -5.0" rotation="0 90 0" scale="0.8 0.8 0.8"
+                    gltf-model="3D model/Bookcase with Books.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Floor Lamp moved back to Z=-5 -->
+                <a-entity position="3.2 0.3 -5.0">
+                    <a-cylinder position="0 0 0" radius="0.2" height="0.05" material="color:#333"></a-cylinder>
+                    <a-cylinder position="0 0.7 0" radius="0.03" height="1.4" material="color:#555"></a-cylinder>
+                    <a-cone position="0 1.5 0" radius-bottom="0.3" radius-top="0.1" height="0.35"
+                        material="color:#fff9c4;emissive:#fff176;emissiveIntensity:0.3"></a-cone>
+                    <a-entity light="type:point;color:#fff176;intensity:0.5;distance:5" position="0 1.5 0"></a-entity>
+                </a-entity>
+
+                <!-- Wall Art: G1 Image on Back Wall behind TV (positioned upwards) -->
+                <a-entity position="0 2.7 -7.7" rotation="0 0 0">
+                    <!-- Frame -->
+                    <a-box position="0 0 -0.02" width="1.8" height="1.2" depth="0.05"
+                        material="color:#3e2723; roughness:0.6"></a-box>
+                    <!-- Image -->
+                    <a-image src="Texture/G1.jpg" width="1.7" height="1.1" position="0 0 0.01"></a-image>
+                </a-entity>
+
+                <!-- Wall Art: Gallery Image on Bedroom Wall facing Living Room -->
+                <a-entity position="3.69 1.8 -1.15" rotation="0 -90 0">
+                    <!-- Frame -->
+                    <a-box position="0 0 -0.02" width="1.6" height="1.1" depth="0.05"
+                        material="color:#3e2723; roughness:0.6"></a-box>
+                    <!-- Image -->
+                    <a-image src="Texture/gallary.jpg" width="1.5" height="1.0" position="0 0 0.01"></a-image>
+                </a-entity>
+
+                <!-- Living Room Light aligned with fan -->
+                <a-entity light="type:point;color:#ffe0b2;intensity:0.8;distance:10" position="0 3.2 -5.8"></a-entity>
+
+                <!-- 3D Ceiling Light -->
+                <a-entity position="0 3.3 -5.8" scale="0.08 0.08 0.08" gltf-model="3D model/ceiling_light_1.glb"
+                    shadow="cast:true; receive:true"></a-entity>
+            </a-entity>
+
+
+            <!-- ═══════════════════════════════════ -->
+            <!-- BEDROOM (right area)                -->
+            <!-- ═══════════════════════════════════ -->
+            <a-entity id="bedroom">
+                <!-- Bed closer to back wall -->
+                <a-entity id="bed" position="6.5 0.3 -7.4" scale="0.4 0.4 0.4" rotation="0 -90 0"
+                    gltf-model="3D model/bed_01.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Wardrobe closer to back wall -->
+                <a-entity id="wardrobe" position="11.5 0.3 -6.5" scale="0.8 0.8 0.8"
+                    gltf-model="3D model/low-poly_psx_style_wardrobe_with_clothes.glb"
+                    shadow="cast:true; receive:true"></a-entity>
+
+
+                <!-- Bedroom Lights shifted back -->
+                <a-entity light="type:point;color:#fff3e0;intensity:0.6;distance:10" position="7.6 3.2 -5.5"></a-entity>
+
+                <!-- 3D Ceiling Light -->
+                <a-entity position="7.6 3.3 -5.5" scale="0.08 0.08 0.08" gltf-model="3D model/ceiling_light_1.glb"
+                    shadow="cast:true; receive:true"></a-entity>
+                <!-- Unified Interior Floor (Trimmed to stay inside wall boundaries) -->
+                <a-plane position="0 0.315 0" rotation="-90 0 0" width="21.4" height="15.4"
+                    material="src: Texture/floor tile.jpg; repeat: 10 8; roughness: 0.3"></a-plane>
+
+                <!-- Ensuite Washroom Enclosure (X: 7.85 to 10.85, Z: 0 to -3) -->
+                <!-- Longitudinal wall -->
+                <a-box position="7.85 1.8 -1.5" width="0.2" height="3.3" depth="3"
+                    material="src: Texture/wall tile.jpg; repeat: 1 1.5; roughness: 0.6"></a-box>
+                <!-- Transverse wall with doorway -->
+                <a-box position="8.35 1.8 -3" width="0.8" height="3.3" depth="0.2"
+                    material="src: Texture/wall tile.jpg; repeat: 0.5 1.5; roughness: 0.6"></a-box>
+                <a-box position="10.35 1.8 -3" width="0.8" height="3.3" depth="0.2"
+                    material="src: Texture/wall tile.jpg; repeat: 0.5 1.5; roughness: 0.6"></a-box>
+                <a-box position="9.35 3.15 -3" width="1.2" height="0.6" depth="0.2"
+                    material="src: Texture/wall tile.jpg; repeat: 0.3 0.3; roughness: 0.6"></a-box>
+
+                <!-- Front enclosure wall at Z=0 (since it's a private room) -->
+                <a-box position="9.35 1.8 0" width="3" height="3.3" depth="0.2"
+                    material="src: Texture/wall tile.jpg; repeat: 1 1.5; roughness: 0.6"></a-box>
+
+                <!-- ── Washroom Fixtures ── -->
+                <!-- Toilet -->
+                <a-entity position="10.4 0.33 -1.5" rotation="0 -90 0" scale="1.5 1.5 1.5"
+                    gltf-model="3D model/toilet_seat.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Modern Vanity Sink -->
+                <a-entity position="8.2 0.3 -2" rotation="0 90 0" scale="1.5 1.5 1.5"
+                    gltf-model="3D model/sink_with_faucet.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Shower Area -->
+                <a-entity position="9.35 2.0 -0.4" rotation="0 180 0" scale="1 1 1"
+                    gltf-model="3D model/shower_high_poly.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Washroom Floor -->
+                <a-plane position="9.35 0.33 -1.5" rotation="-90 0 0" width="2.8" height="2.8"
+                    material="src: Texture/floor tile.jpg; repeat: 3 3; roughness: 0.3"></a-plane>
+            </a-entity>
+
+            <!-- ═══════════════════════════════════ -->
+            <!-- KITCHEN (front area)                -->
+            <!-- ═══════════════════════════════════ -->
+            <a-entity id="kitchen">
+                <!-- Consolidated 3D Kitchen Model (Front to doorway, Back to South wall) -->
+                <a-entity id="kitchen-model" position="-6.5 0.3 -5.5" scale="1.4 1.4 1.4" rotation="0 90 0"
+                    gltf-model="3D model/kitchen.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Marble Table for Kitchen -->
+                <a-entity id="kitchen-table" position="-7.5 0.32 -3.5" scale="0.4 0.4 0.4" rotation="0 0 0"
+                    gltf-model="3D model/marble_table_for_kitchen.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Kitchen Chairs -->
+                <a-entity class="kitchen-chair" position="-7.5 0.32 -2.0" scale="0.4 0.4 0.4" rotation="0 -90 0"
+                    gltf-model="3D model/chair_kitchen.glb" shadow="cast:true; receive:true"></a-entity>
+                <a-entity class="kitchen-chair" position="-7.5 0.32 -5.0" scale="0.4 0.4 0.4" rotation="0 90 0"
+                    gltf-model="3D model/chair_kitchen.glb" shadow="cast:true; receive:true"></a-entity>
+                <a-entity class="kitchen-chair" position="-9.0 0.32 -3.5" scale="0.4 0.4 0.4" rotation="0 180 0"
+                    gltf-model="3D model/chair_kitchen.glb" shadow="cast:true; receive:true"></a-entity>
+                <a-entity class="kitchen-chair" position="-6.0 0.32 -3.5" scale="0.4 0.4 0.4" rotation="0 0 0"
+                    gltf-model="3D model/chair_kitchen.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Modern Fridge (Scale increased to 1.8) -->
+                <a-entity id="fridge" position="-8.8 0.8 -7.0" scale="1.8 1.8 1.8" rotation="0 90 0"
+                    gltf-model="3D model/modern_fridge.glb" shadow="cast:true; receive:true"></a-entity>
+
+                <!-- Kitchen lights kept for visibility -->
+                <a-entity light="type:point;color:#ffe082;intensity:0.6;distance:8" position="-7.5 3 -2"></a-entity>
+                <a-entity light="type:point;color:#ffe082;intensity:0.6;distance:8" position="-7.5 3 -5.5"></a-entity>
+
+                <!-- 3D Ceiling Lights for Kitchen -->
+                <a-entity position="-7.5 3.3 -2" scale="0.08 0.08 0.08" gltf-model="3D model/ceiling_light_1.glb"
+                    shadow="cast:true; receive:true"></a-entity>
+                <a-entity position="-7.5 3.3 -5.5" scale="0.08 0.08 0.08" gltf-model="3D model/ceiling_light_1.glb"
+                    shadow="cast:true; receive:true"></a-entity>
+            </a-entity>
+
+        </a-entity><!-- /villa -->
+
+        <!-- ═══════════════════════════════════════ -->
+        <!-- SWIMMING POOL                           -->
+        <!-- ═══════════════════════════════════════ -->
+        <a-entity id="pool" position="-8 0 19">
+            <!-- Pool Basin -->
+            <a-box position="0 -0.5 0" width="8.4" height="1.2" depth="12.4"
+                material="color:#006064;roughness:0.3"></a-box>
+            <!-- Pool Rim (4 edges) -->
+            <a-box position="0 0.15 6.45" width="9.2" height="0.1" depth="0.5"
+                material="color:#e0e0e0;roughness:0.3"></a-box>
+            <a-box position="0 0.15 -6.45" width="9.2" height="0.1" depth="0.5"
+                material="color:#e0e0e0;roughness:0.3"></a-box>
+            <a-box position="4.45 0.15 0" width="0.5" height="0.1" depth="13.2"
+                material="color:#e0e0e0;roughness:0.3"></a-box>
+            <a-box position="-4.45 0.15 0" width="0.5" height="0.1" depth="13.2"
+                material="color:#e0e0e0;roughness:0.3"></a-box>
+            <!-- Water Surface -->
+            <a-entity position="0 0.08 0" animated-water="speed:1.2;amplitude:0.06;color:#4dd0e1"></a-entity>
+            <!-- Pool Deck -->
+
+            <!-- 3D Lounge Chairs (Repositioned) -->
+            <a-entity id="lounge1" position="-7 0.05 -2" scale="0.02 0.02 0.02" rotation="0 90 0"
+                gltf-model="3D model/pool_lounge_chair_with_throw-garden.glb"
+                shadow="cast:true; receive:true"></a-entity>
+            <a-entity id="lounge2" position="-7 0.05 2" scale="0.02 0.02 0.02" rotation="0 90 0"
+                gltf-model="3D model/pool_lounge_chair_with_throw-garden.glb"
+                shadow="cast:true; receive:true"></a-entity>
+
+
+            <!-- Pool Lighting -->
+            <a-entity light="type:point;color:#4dd0e1;intensity:0.4;distance:15" position="0 -0.2 0"></a-entity>
+        </a-entity>
+
+        <!-- ═══════════════════════════════════════ -->
+        <!-- OUTDOOR ELEMENTS                        -->
+        <!-- ═══════════════════════════════════════ -->
+
+        <!-- Parked Car -->
+        <a-entity id="car" position="15 0 5" scale="0.01 0.01 0.01" rotation="0 0 0" gltf-model="3D model/CAR Model.glb"
+            shadow="cast:true; receive:true"></a-entity>
+
+        <!-- 3D German Shepherd Dog (Smaller) -->
+        <a-entity id="dog" position="6 0 15" scale="0.3 0.3 0.3" rotation="0 270 0"
+            gltf-model="3D model/german_shepherd_rig copy.glb" shadow="cast:true; receive:true" animation-mixer
+            animation="property: position; to: 6 0 21; dur: 5000; dir: alternate; loop: true; easing: easeInOutSine"></a-entity>
+
+        <!-- Garden Fence -->
+        <a-entity id="fence">
+            <a-box position="-25 0.4 0" width="0.08" height="0.8" depth="60"
+                material="src: Texture/fence wall.jpg; repeat: 12 1; roughness: 0.7"></a-box>
+            <a-box position="25 0.4 0" width="0.08" height="0.8" depth="60"
+                material="src: Texture/fence wall.jpg; repeat: 12 1; roughness: 0.7"></a-box>
+            <a-box position="0 0.4 -30" width="50" height="0.8" depth="0.08"
+                material="src: Texture/fence wall.jpg; repeat: 10 1; roughness: 0.7"></a-box>
+            <!-- Front Fence Wall Split for Pathway -->
+            <a-box position="-13.5 0.4 30" width="23" height="0.8" depth="0.08"
+                material="src: Texture/fence wall.jpg; repeat: 4.6 1; roughness: 0.7"></a-box>
+            <a-box position="13.5 0.4 30" width="23" height="0.8" depth="0.08"
+                material="src: Texture/fence wall.jpg; repeat: 4.6 1; roughness: 0.7"></a-box>
+            <!-- Gate Posts -->
+            <a-cylinder position="-2 0.5 30" radius="0.1" height="1"
+                material="src: Texture/fence pillar.jpg; repeat: 2 1"></a-cylinder>
+            <a-cylinder position="2 0.5 30" radius="0.1" height="1"
+                material="src: Texture/fence pillar.jpg; repeat: 2 1"></a-cylinder>
+            <!-- Fence posts -->
+            <a-cylinder position="-25 0.5 10" radius="0.06" height="1"
+                material="src: Texture/fence pillar.jpg; repeat: 2 1"></a-cylinder>
+            <a-cylinder position="-25 0.5 -10" radius="0.06" height="1"
+                material="src: Texture/fence pillar.jpg; repeat: 2 1"></a-cylinder>
+            <a-cylinder position="25 0.5 10" radius="0.06" height="1"
+                material="src: Texture/fence pillar.jpg; repeat: 2 1"></a-cylinder>
+            <a-cylinder position="25 0.5 -10" radius="0.06" height="1"
+                material="src: Texture/fence pillar.jpg; repeat: 2 1"></a-cylinder>
+        </a-entity>
+
+
+
+
+
+        <!-- Welcome Mat -->
+        <a-plane position="0 0.02 8.5" rotation="-90 0 0" width="1.2" height="0.7"
+            material="src: Texture/welcome mat.jpg; roughness: 0.8"></a-plane>
+
+    </a-scene>
+</body>
